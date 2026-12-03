@@ -142,9 +142,28 @@
   <section id="view-chat" class="view">
     <div class="card chatbox">
       <h2 style="margin-top:0">🤖 FlameGuard AI Assistant</h2>
-      <p class="muted" style="margin-top:0">Ask anything about this data — experiments, oxygen limits, materials,
-      verification status, or DWBI concepts. Answers come only from the live loaded data; if the data
-      doesn’t say it, the assistant says so. Roman Urdu ya English — dono chalenge.</p>
+      <p class="muted" style="margin-top:0">Proper LLM chatbot with RAG pipeline — your question first retrieves the
+      most relevant records from the live data, then the LLM answers using only that context.
+      Roman Urdu ya English — dono chalenge.</p>
+      <div class="llm-settings">
+        <div class="set-row">
+          <select id="llm-provider" aria-label="LLM provider">
+            <option value="groq">Groq (free, fastest — recommended)</option>
+            <option value="gemini">Google Gemini (free)</option>
+            <option value="openrouter">OpenRouter (free models)</option>
+          </select>
+          <select id="llm-model" aria-label="LLM model"></select>
+        </div>
+        <div class="set-row">
+          <input id="llm-key" type="password" placeholder="Paste your free API key here" autocomplete="off">
+          <button class="btn" id="llm-save">Save key</button>
+          <button class="btn ghost" id="llm-clear">Clear</button>
+        </div>
+        <p class="muted" id="llm-status" style="margin:6px 0 0">LLM not set — answering with the local data assistant.</p>
+        <p class="muted" style="margin:4px 0 0">Free key (2 min): <a href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq console</a> or
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.
+        Your key is stored only in this browser (localStorage) — it never goes into the repo or any server of ours.</p>
+      </div>
       <div id="chat-log"></div>
       <div class="chiprow" id="chat-chips"></div>
       <div class="chat-input">

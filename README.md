@@ -121,8 +121,32 @@ because GitHub Pages serves from `/` or `/docs`.
 Views: **Dashboard** (KPI cards from the live manifest), **Experiments**
 (filter by experiment / material / status / text — verified vs preliminary
 badged), **OLAP** (group by experiment, material, oxygen band),
+**DWBI Concepts** (lake layers, ETL audit, star schema, SCD Type 2 table +
+simulation, Data Vault, data marts, OLAP drill-down, streaming status),
 **Data Quality** (missing-field summary + source register table), **About**
 (Bronze/Silver/Gold layers, star schema, honest status).
+
+## AI chat (LLM + RAG pipeline)
+
+The **AI Chat** tab is a proper LLM chatbot, not just keyword replies:
+
+1. **Retrieve** — the question is matched against the live loaded records
+   (keyword scoring over title / study / experiment / material / summary);
+   the top 5 records plus dataset stats become the context.
+2. **Ground** — a system prompt forces the LLM to answer *only* from that
+   context, cite study IDs, and say so when the data doesn't contain the
+   answer. Roman Urdu questions get Roman Urdu answers.
+3. **Generate** — the call goes to the provider the user chose:
+   **Groq** (default, `llama-3.3-70b-versatile`, free), **Google Gemini**
+   (free, `gemini-2.0-flash`), or **OpenRouter** (free models).
+   Conversation memory: the last 4 exchanges are included as context.
+4. **Fall back** — with no key set, or if the LLM call fails, the built-in
+   local data assistant answers from the same live data and says so.
+
+**API key:** the user pastes their own free key in the chat settings
+(Groq console or Google AI Studio, ~2 minutes). The key is stored only in
+that browser's `localStorage` — it is never committed to the repo and never
+sent anywhere except the chosen provider. No key of ours is shipped.
 
 ## Files
 

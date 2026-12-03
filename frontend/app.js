@@ -521,10 +521,10 @@ function sendChat() {
   typing.textContent = "Thinking…";
   document.getElementById("chat-log").appendChild(typing);
   document.getElementById("chat-log").scrollTop = document.getElementById("chat-log").scrollHeight;
-  setTimeout(function () {
+  askLLM(q, function (text) {
     typing.remove();
-    addMsg(answerQuestion(q), "bot");
-  }, 450);
+    addMsg(text, "bot");
+  });
 }
 function initChat() {
   addMsg("Hi! I'm the FlameGuard AI assistant. Ask me about experiments, oxygen limits, materials, or DWBI concepts — I answer only from the live data on this page.", "bot");
@@ -556,3 +556,176 @@ function initChat() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
 }
+
+/* ================= LLM pipeline (RAG: retrieve live records → ground the LLM) =================
+   No API key is ever shipped in this repo. The user pastes their own FREE key in the
+   chat settings; it lives only in their browser's localStorage and is sent only to the
+   provider they chose. Without a key, askLLM falls back to the local rule-based
+   answerQuestion() and says so. */
+var LLM_PROVIDERS = {
+  groq: {
+    label: "Groq", keyUrl: "https://console.groq.com/keys",
+    endpoint: "https://api.groq.com/openai/chat/completions",
+    models: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
+    chat: true
+  },
+  gemini: {
+    label: "Google Gemini", keyUrl: "https://aistudio.google.com/apikey",
+    endpoint: "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+    models: ["gemini-2.0-flash", "gemini-2.0-flash-lite"],
+    chat: false
+  },
+  openrouter: {
+    label: "OpenRouter", keyUrl: "https://openrouter.ai/keys",
+    endpoint: "https://openrouter.ai/api/v1/chat/completions",
+    models: ["meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free", "qwen/qwen-2.5-72b-instruct:free"],
+    chat: true
+  }
+};
+var CHAT_HISTORY = []; /* last exchanges, in-memory only: {q, a} */
+function llmSettings() {
+  return {
+    provider: localStorage.getItem("fg_llm_provider") || "groq",
+    model: localStorage.getItem("fg_llm_model") || "",
+    key: localStorage.getItem("fg_llm_key") || ""
+  };
+}
+function llmStatusLine() {
+  var s = llmSettings(), el = document.getElementById("llm-status");
+  if (!el) return;
+  if (s.key) {
+    el.textContent = "LLM ready: " + LLM_PROVIDERS[s.provider].label + " • " + (s.model || LLM_PROVIDERS[s.provider].models[0]) + " • key saved on this device only.";
+  } else {
+    el.textContent = "LLM not set — answering with the local data assistant. Paste a free key above for full LLM answers.";
+  }
+}
+function fillModelSelect() {
+  var prov = document.getElementById("llm-provider").value || "groq";
+  if (!LLM_PROVIDERS[prov]) prov = "groq";
+  var sel = document.getElementById("llm-model");
+  var saved = llmSettings();
+  sel.innerHTML = "";
+  LLM_PROVIDERS[prov].models.forEach(function (m) {
+    sel.add(new Option(m, m));
+  });
+  sel.value = (saved.provider === prov && saved.model) ? saved.model : LLM_PROVIDERS[prov].models[0];
+}
+/* Keyword retrieval over the live records — top 5 most relevant. */
+function retrieveRecords(q, topN) {
+  var toks = q.toLowerCase().split(/[^a-z0-9%]+/).filter(function (t) { return t.length > 2; });
+  if (!toks.length) return [];
+  var scored = DATA.records.map(function (r) {
+    var hay = [r.study_id, r.title, r.experiment, r.material, r.status, r.summary].join(" ").toLowerCase();
+    var score = 0;
+    toks.forEach(function (t) { if (hay.indexOf(t) !== -1) score += (t.length > 5 ? 2 : 1); });
+    return { r: r, score: score };
+  }).filter(function (x) { return x.score > 0; })
+    .sort(function (a, b) { return b.score - a.score; });
+  return scored.slice(0, topN || 5).map(function (x) { return x.r; });
+}
+function buildContext(q) {
+  var v = DATA.records.filter(function (r) { return r.status === "verified_from_opened_pdf"; }).length;
+  var p = DATA.records.filter(function (r) { return r.status === "preliminary"; }).length;
+  var psi = DATA.records.filter(function (r) { return r.status === "psi_record_verified"; }).length;
+  var stats = "DATASET: " + DATA.records.length + " records total (" + v + " verified from opened PDFs, " +
+    p + " preliminary, " + psi + " PSI-verified). Evidence passages: 68, all in verified core. " +
+    "Source register: 14 rows. Only 2 records carry a DOI. Oxygen % exists only where the source states it.";
+  var top = retrieveRecords(q, 5).map(function (r) {
+    var o2 = r.oxygen_min != null ? ("O2 " + r.oxygen_min + (r.oxygen_max !== r.oxygen_min ? "–" + r.oxygen_max : "") + "%") : "O2 not stated";
+    return "- [" + r.study_id + "] " + (r.title || "") + " | " + r.experiment + " | " + r.material +
+      " | " + r.status + " | " + o2 + " | " + r.passages + " passages";
+  }).join("\n");
+  return stats + "\nMOST RELEVANT RECORDS:\n" + (top || "(none matched)") +
+    "\nNOTE: preliminary records are summary-level, NOT verified. Never present them as verified.";
+}
+function llmSystemPrompt(ru) {
+  return "You are the FlameGuard AI assistant. Answer ONLY using the DATA CONTEXT below — real NASA " +
+    "microgravity combustion research records. If the answer is not in the context, say so clearly and " +
+    "do not invent numbers, facts, or citations. Cite study IDs when you use them. Keep answers short " +
+    "(3–6 lines). " + (ru ? "Reply in Roman Urdu (Urdu written in Latin letters)." : "Reply in English.");
+}
+function askLLM(q, done) {
+  var s = llmSettings();
+  var ru = isRomanUrdu(q);
+  if (!s.key) {
+    setTimeout(function () {
+      done(answerQuestion(q) + "\n\n— Local data assistant (no LLM key set — paste a free key above for full LLM answers.)");
+    }, 400);
+    return;
+  }
+  var provider = LLM_PROVIDERS[s.provider];
+  var model = s.model || provider.models[0];
+  var ctx = buildContext(q);
+  var sys = llmSystemPrompt(ru);
+  var hist = CHAT_HISTORY.slice(-4).map(function (h) { return "Q: " + h.q + "\nA: " + h.a; }).join("\n");
+  var userText = ctx + "\n\nUSER QUESTION: " + q;
+  var payload, url, headers = { "Content-Type": "application/json" };
+  if (provider.chat) {
+    var messages = [{ role: "system", content: sys }];
+    if (hist) messages.push({ role: "user", content: "Previous conversation (for context only):\n" + hist });
+    messages.push({ role: "user", content: userText });
+    payload = { model: model, messages: messages, temperature: 0.3, max_tokens: 900 };
+    url = provider.endpoint;
+    headers["Authorization"] = "Bearer " + s.key;
+    if (s.provider === "openrouter") {
+      headers["HTTP-Referer"] = location.href;
+      headers["X-Title"] = "FlameGuard DWBI";
+    }
+  } else {
+    var fullText = sys + "\n\n" + (hist ? "Previous conversation:\n" + hist + "\n\n" : "") + userText;
+    payload = { contents: [{ parts: [{ text: fullText }] }], generationConfig: { temperature: 0.3, maxOutputTokens: 900 } };
+    url = provider.endpoint.replace("{model}", model) + "?key=" + encodeURIComponent(s.key);
+  }
+  fetch(url, { method: "POST", headers: headers, body: JSON.stringify(payload) })
+    .then(function (r) {
+      if (!r.ok) throw new Error("LLM HTTP " + r.status);
+      return r.json();
+    })
+    .then(function (j) {
+      var text = "";
+      if (provider.chat) text = ((j.choices || [])[0] || {}).message ? j.choices[0].message.content : "";
+      else text = (((j.candidates || [])[0] || {}).content || {}).parts ? j.candidates[0].content.parts.map(function (p) { return p.text || ""; }).join("") : "";
+      text = (text || "").trim();
+      if (!text) throw new Error("empty LLM reply");
+      CHAT_HISTORY.push({ q: q, a: text });
+      if (CHAT_HISTORY.length > 8) CHAT_HISTORY.shift();
+      done(text + "\n\n— Answered by " + provider.label + " • " + model + ", grounded in the live data above.");
+    })
+    .catch(function (err) {
+      done(answerQuestion(q) + "\n\n— LLM call failed (" + err.message + ") — fell back to the local data assistant. Check your key and connection.");
+    });
+}
+function initLlmSettings() {
+  var provSel = document.getElementById("llm-provider");
+  var keyInput = document.getElementById("llm-key");
+  var s = llmSettings();
+  provSel.value = s.provider;
+  keyInput.value = s.key;
+  fillModelSelect();
+  provSel.addEventListener("change", function () {
+    localStorage.setItem("fg_llm_provider", provSel.value);
+    fillModelSelect();
+    localStorage.setItem("fg_llm_model", document.getElementById("llm-model").value);
+    llmStatusLine();
+  });
+  document.getElementById("llm-model").addEventListener("change", function (e) {
+    localStorage.setItem("fg_llm_model", e.target.value);
+    llmStatusLine();
+  });
+  document.getElementById("llm-save").addEventListener("click", function () {
+    var k = keyInput.value.trim();
+    if (!k) { llmStatusLine(); return; }
+    localStorage.setItem("fg_llm_key", k);
+    localStorage.setItem("fg_llm_provider", provSel.value);
+    localStorage.setItem("fg_llm_model", document.getElementById("llm-model").value);
+    keyInput.value = k;
+    llmStatusLine();
+  });
+  document.getElementById("llm-clear").addEventListener("click", function () {
+    localStorage.removeItem("fg_llm_key");
+    keyInput.value = "";
+    llmStatusLine();
+  });
+  llmStatusLine();
+}
+initLlmSettings();

@@ -115,6 +115,12 @@ a { color: var(--accent2); }
 .btn { display: inline-block; min-height: 44px; padding: 10px 16px; border-radius: 999px; border: none;
   background: var(--grad); color: #fff; font-weight: 700; font-size: .95rem; cursor: pointer; }
 .btn.ghost { background: var(--card2); border: 1px solid var(--line); color: var(--text); }
+/* LLM settings */
+.llm-settings { background: var(--card2); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+.set-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.set-row select, .set-row input { flex: 1 1 160px; min-height: 44px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg2); color: var(--text); font-size: .95rem; }
+.set-row input { flex: 2 1 220px; }
 @media (max-width: 560px) {
   .bar-row .name { width: 110px; }
   header h1 { font-size: 1.3rem; }
