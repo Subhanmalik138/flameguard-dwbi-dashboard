@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FlameGuard DWBI Dashboard</title>
-<meta name="description" content="Data warehouse & BI dashboard for NASA microgravity combustion research (FlameGuard AI, PAKNOVA AI). Real data: 10 verified records + 176 preliminary records.">
+<meta name="description" content="Data warehouse & BI dashboard for NASA microgravity combustion research (FlameGuard AI, PAKNOVA AI). Real data: 10 verified records + 176 preliminary records. AI assistant answers from the live data.">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -17,6 +17,8 @@
   <button data-view="dashboard" class="active">Dashboard</button>
   <button data-view="explorer">Experiments</button>
   <button data-view="olap">OLAP</button>
+  <button data-view="dwbi">DWBI Concepts</button>
+  <button data-view="chat">🤖 AI Chat</button>
   <button data-view="quality">Data Quality</button>
   <button data-view="about">About</button>
 </nav>
@@ -36,6 +38,9 @@
       <span class="badge prelim">Preliminary</span> = summary-level, not yet verified (174 records).
       <span class="badge psi">PSI verified</span> = record-level PSI verification (2 records).
       Preliminary records are <b>never</b> shown as verified.</p>
+      <p>New here? Open the <b>DWBI Concepts</b> tab to see every DWBI concept working on this
+      real data — lake layers, ETL, star schema, SCD Type 2, Data Vault, data marts, OLAP drill-down —
+      or ask the <b>🤖 AI Chat</b> anything about the data.</p>
     </div>
     <div class="card">
       <h2 style="margin-top:0">Observations by experiment</h2>
@@ -66,6 +71,87 @@
       <p class="muted">Oxygen % parsed from the free-text conditions of each record (only where the
       source states a % next to O2). “Not stated” means the source gives no oxygen number — never guessed.</p>
       <div id="olap-o2"></div></div>
+  </section>
+
+  <section id="view-dwbi" class="view">
+    <div class="card">
+      <h2 style="margin-top:0">🧱 Data Lake — Bronze / Silver / Gold</h2>
+      <div class="pipe" id="lake-layers"></div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">⚙️ ETL Pipeline — real load audit (warehouse load 2026-12-03)</h2>
+      <p class="muted">Extract → Transform → Load. Every file the loader touched is in the audit trail —
+      including the one file it refused.</p>
+      <div class="pipe" id="etl-audit"></div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">⭐ Star Schema — live from the warehouse</h2>
+      <p class="muted">One fact table, five conformed dimensions. Counts for Experiment &amp; Material are
+      computed live from the data on this page; Environment / Source / Date counts are the
+      warehouse load figures (2026-12-03).</p>
+      <div class="schema">
+        <div class="fact" id="schema-fact"></div>
+        <div class="dims" id="schema-dims"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">🕘 Slowly Changing Dimensions — SCD Type 1 / 2 / 3</h2>
+      <div class="concepts">
+        <div class="concept"><span class="tag">TYPE 1</span><b>Overwrite</b><p>Old value is replaced, history is lost. Fast, but you can never see what changed.</p></div>
+        <div class="concept"><span class="tag">TYPE 2 — USED HERE</span><b>New row per change</b><p>Old row is closed (valid_to set, is_current = 0) and a new current row opens. Full history kept — this is how <code>Record_Status_History</code> works in the warehouse.</p></div>
+        <div class="concept"><span class="tag">TYPE 3</span><b>Previous-value column</b><p>Current + previous value in the same row. Only one step of history.</p></div>
+      </div>
+      <p class="muted">Live SCD Type 2 table — current rows (sample of 8; <span id="scd-count"></span> total):</p>
+      <div class="wrap"><table id="scd-table">
+        <thead><tr><th>Study</th><th>Status</th><th>Valid from</th><th>Valid to</th><th>Current?</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p style="margin-top:12px"><button class="btn" id="scd-sim-btn">▶ Try SCD Type 2 — simulate a status change</button>
+      <span class="muted"> Demo on an in-memory copy only — real data is never changed.</span></p>
+      <div id="scd-sim" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">🔗 Data Vault 2.0 — Hubs, Links, Satellites</h2>
+      <div class="vault" id="vault-hubs"></div>
+      <p class="muted" id="vault-links" style="margin-top:10px"></p>
+      <p class="muted"><b>Satellites</b> (descriptive attributes that change over time, attached to hubs):
+      Experiment details &amp; conditions, Material properties, Source metadata (DOI, licence, URL).
+      Satellites carry their own load dates, so history is never overwritten.</p>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">🏬 Data Marts — subject-area views of the same facts</h2>
+      <div class="concepts" id="marts"></div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">🔎 OLAP Drill-down — click to go deeper</h2>
+      <p class="muted">Pick an experiment to drill down into its materials, then roll back up.</p>
+      <div class="filters">
+        <select id="drill-exp"><option value="">Choose an experiment…</option></select>
+        <button class="btn ghost" id="drill-reset">↺ Roll up</button>
+      </div>
+      <div id="drill-out"></div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">📡 Real-time / Streaming — honest status</h2>
+      <p><b>Batch ETL is live</b> (the audit above). <b>Streaming is designed, not deployed:</b>
+      the architecture plans a Kafka-style stream into the same Bronze layer, so a live feed would land
+      as new raw files and flow through the same ETL. No fake “live” numbers are shown anywhere on this site.</p>
+    </div>
+  </section>
+
+  <section id="view-chat" class="view">
+    <div class="card chatbox">
+      <h2 style="margin-top:0">🤖 FlameGuard AI Assistant</h2>
+      <p class="muted" style="margin-top:0">Ask anything about this data — experiments, oxygen limits, materials,
+      verification status, or DWBI concepts. Answers come only from the live loaded data; if the data
+      doesn’t say it, the assistant says so. Roman Urdu ya English — dono chalenge.</p>
+      <div id="chat-log"></div>
+      <div class="chiprow" id="chat-chips"></div>
+      <div class="chat-input">
+        <input id="chat-q" type="text" placeholder="Ask… e.g. BASS-II mein oxygen kitna hai?" autocomplete="off">
+        <button id="chat-send">Send</button>
+      </div>
+    </div>
   </section>
 
   <section id="view-quality" class="view">
@@ -118,6 +204,7 @@
     </div>
   </section>
 </main>
+<button id="chat-fab" title="Ask the AI assistant">💬</button>
 <footer>FlameGuard DWBI — real NASA microgravity combustion data, nothing invented.<br>
 Preliminary records are labelled preliminary everywhere.</footer>
 <script src="app.js"></script>
