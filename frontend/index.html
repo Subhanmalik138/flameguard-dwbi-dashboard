@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlameGuard DWBI Dashboard</title>
+<meta name="description" content="Data warehouse & BI dashboard for NASA microgravity combustion research (FlameGuard AI, PAKNOVA AI). Real data: 10 verified records + 176 preliminary records.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1>🔥 FlameGuard <span>DWBI</span> Dashboard</h1>
+  <p>NASA microgravity combustion research — data warehouse &amp; BI.
+     Team PAKNOVA AI, NASA Space Apps Challenge 2026.</p>
+</header>
+<nav id="tabs">
+  <button data-view="dashboard" class="active">Dashboard</button>
+  <button data-view="explorer">Experiments</button>
+  <button data-view="olap">OLAP</button>
+  <button data-view="quality">Data Quality</button>
+  <button data-view="about">About</button>
+</nav>
+<main>
+  <div id="load-error" class="err" style="display:none"></div>
+  <div id="loading" class="card">Loading live data from GitHub…</div>
+
+  <section id="view-dashboard" class="view active">
+    <div class="kpis" id="kpis"></div>
+    <div class="card">
+      <h2 style="margin-top:0">What is this?</h2>
+      <p>FlameGuard AI studies how fire behaves in microgravity (no gravity, flames go
+      round, spread slowly, can hide) using NASA's real ISS experiments — BASS-II,
+      SAFFIRE, FLEX, SPICE, SAME, SoFIE-GEL. This dashboard is the <b>Gold layer</b>:
+      a star-schema warehouse built from that research data.</p>
+      <p><span class="badge verified">Verified</span> = checked against an opened PDF (10 records, 68 evidence passages).
+      <span class="badge prelim">Preliminary</span> = summary-level, not yet verified (174 records).
+      <span class="badge psi">PSI verified</span> = record-level PSI verification (2 records).
+      Preliminary records are <b>never</b> shown as verified.</p>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">Observations by experiment</h2>
+      <div id="dash-by-exp"></div>
+    </div>
+  </section>
+
+  <section id="view-explorer" class="view">
+    <div class="filters">
+      <select id="f-exp"><option value="">All experiments</option></select>
+      <select id="f-mat"><option value="">All materials</option></select>
+      <select id="f-status">
+        <option value="">All statuses</option>
+        <option value="verified_from_opened_pdf">Verified only</option>
+        <option value="preliminary">Preliminary only</option>
+        <option value="psi_record_verified">PSI verified only</option>
+      </select>
+      <input id="f-q" type="search" placeholder="Search title or study id…">
+    </div>
+    <p class="muted" id="exp-count"></p>
+    <div id="exp-list"></div>
+  </section>
+
+  <section id="view-olap" class="view">
+    <div class="card"><h2 style="margin-top:0">By experiment</h2><div id="olap-exp"></div></div>
+    <div class="card"><h2 style="margin-top:0">By material family</h2><div id="olap-mat"></div></div>
+    <div class="card"><h2 style="margin-top:0">By oxygen band</h2>
+      <p class="muted">Oxygen % parsed from the free-text conditions of each record (only where the
+      source states a % next to O2). “Not stated” means the source gives no oxygen number — never guessed.</p>
+      <div id="olap-o2"></div></div>
+  </section>
+
+  <section id="view-quality" class="view">
+    <div class="kpis" id="quality-kpis"></div>
+    <div class="card"><h2 style="margin-top:0">Missing fields by experiment</h2><div id="quality-missing"></div></div>
+    <div class="card"><h2 style="margin-top:0">Source register — lineage (14 rows)</h2>
+      <div class="wrap"><table id="reg-table">
+        <thead><tr><th>#</th><th>File</th><th>Format</th><th>Size</th><th>DOI</th><th>Source</th></tr></thead>
+        <tbody></tbody>
+      </table></div></div>
+  </section>
+
+  <section id="view-about" class="view">
+    <div class="card">
+      <h2 style="margin-top:0">Architecture</h2>
+      <div class="diagram">
+        <div class="layer"><b>BRONZE — raw</b><br>NASA PDFs &amp; text as downloaded (<code>data/raw</code>: nasa_pdf, nasa_text, bass2)</div>
+        <div class="arrow">↓ extract &amp; clean</div>
+        <div class="layer"><b>SILVER — processed</b><br>Structured JSON records (<code>data/processed</code>: verified core + extended set)</div>
+        <div class="arrow">↓ ETL → star schema</div>
+        <div class="layer gold"><b>GOLD — warehouse</b><br>SQLite star schema in this repo (<code>warehouse/</code>): Fact_Flame_Observation + 5 dimensions + SCD Type 2 status history</div>
+        <div class="arrow">↓ serve</div>
+        <div class="layer"><b>BI — this page</b> (live from GitHub raw data, no backend) <b>+ FastAPI</b> (<code>api/</code>, local)</div>
+      </div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">Star schema</h2>
+      <p><b>Fact_Flame_Observation</b> — one row per study record. Measures: evidence_passage_count,
+      missing_field_count, oxygen_min_pct / oxygen_max_pct (parsed from text, NULL when not stated).</p>
+      <p><b>Dimensions:</b> Dim_Experiment (BASS-II, SAFFIRE, FLEX, SPICE, SAME, SoFIE-GEL…),
+      Dim_Material (PMMA, SIBAL/fabric, droplet fuels, gas-jet…), Dim_Environment (gravity, pressure, oxygen, flow),
+      Dim_Source (DOI, licence, source URL, file), Dim_Date (publication year).</p>
+      <p><b>SCD Type 2:</b> <code>Record_Status_History</code> keeps every verification-status change
+      with valid_from / valid_to / is_current — a record moving preliminary → verified keeps its history.</p>
+    </div>
+    <div class="note">
+      <b>Honest status.</b> Verified core: 10 records checked against opened PDFs (68 evidence passages).
+      Extended set: 176 records, 174 preliminary + 2 PSI-verified. The demo record in
+      <code>research_records.json</code> (DEMO-001, fictional) is excluded from the warehouse.
+      Gold/warehouse load runs locally via <code>warehouse/etl.py</code>; this page reads the same
+      source files live from GitHub, so the numbers always match the repo.
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">Run it yourself</h2>
+      <p>Repo: <a href="https://github.com/Subhanmalik138/flameguard-dwbi-dashboard">Subhanmalik138/flameguard-dwbi-dashboard</a></p>
+      <p><code>cd warehouse &amp;&amp; python3 etl.py</code> — builds <code>flameguard_dw.db</code><br>
+      <code>sqlite3 flameguard_dw.db &lt; olap_queries.sql</code> — the 7 OLAP queries<br>
+      <code>cd api &amp;&amp; python3 -m venv .venv &amp;&amp; .venv/bin/pip install -r requirements.txt &amp;&amp; .venv/bin/uvicorn main:app</code> — the API</p>
+      <p class="muted">Data source: <a href="https://github.com/mrpsyco815-cyber/FlameGuard-AI">mrpsyco815-cyber/FlameGuard-AI</a> (public repo, PAKNOVA AI).</p>
+    </div>
+  </section>
+</main>
+<footer>FlameGuard DWBI — real NASA microgravity combustion data, nothing invented.<br>
+Preliminary records are labelled preliminary everywhere.</footer>
+<script src="app.js"></script>
+</body>
+</html>
